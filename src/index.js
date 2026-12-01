@@ -52,8 +52,9 @@ async function stopVoiceReader(guildId) {
   const session = voiceReaders.get(guildId);
   if (!session) return false;
   voiceReaders.delete(guildId);
+  clearInterval(session.reconnectTimer);
   session.player.stop(true);
-  session.connection.destroy();
+  if (session.connection.state.status !== VoiceConnectionStatus.Destroyed) session.connection.destroy();
   return true;
 }
 
@@ -69,31 +70,45 @@ function cleanSpeechText(content) {
     .replace(/[*_~|]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 500);
+    .slice(0, 400);
 }
 
 function queueVoiceMessage(message, session) {
   const text = cleanSpeechText(message.content || "");
-  if (!text || text.startsWith(prefix)) return;
-  if (session.pending >= 8) return;
+  if (!text || text.startsWith(prefix) || session.pending >= 8) return;
   session.pending += 1;
-  session.queue = session.queue
-    .then(async () => {
+  session.queue = session.queue.then(async () => {
+    if (voiceReaders.get(message.guild.id) !== session) return;
+    const outputPath = path.join(os.tmpdir(), `reader-${crypto.randomUUID()}.mp3`);
+    try {
+      const tts = new EdgeTTS({ voice: TTS_VOICE, lang: "es-MX", outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
+      await tts.ttsPromise(`${message.member?.displayName || message.author.username} dice: ${text}`, outputPath);
       if (voiceReaders.get(message.guild.id) !== session) return;
-      const outputPath = path.join(os.tmpdir(), `reader-${crypto.randomUUID()}.mp3`);
-      try {
-        const tts = new EdgeTTS({ voice: TTS_VOICE, lang: "es-MX", outputFormat: "audio-24khz-48kbitrate-mono-mp3" });
-        await tts.ttsPromise(`${message.member?.displayName || message.author.username} dice: ${text}`, outputPath);
-        if (voiceReaders.get(message.guild.id) !== session) return;
-        const resource = createAudioResource(outputPath);
-        session.player.play(resource);
-        await entersState(session.player, AudioPlayerStatus.Idle, 90_000);
-      } finally {
-        await fs.unlink(outputPath).catch(() => {});
-      }
-    })
-    .catch((error) => console.error("Error leyendo mensaje de voz:", error))
+      await entersState(session.connection, VoiceConnectionStatus.Ready, 60_000);
+      const resource = createAudioResource(outputPath);
+      session.player.play(resource);
+      await entersState(session.player, AudioPlayerStatus.Idle, 90_000);
+    } finally {
+      await fs.unlink(outputPath).catch(() => {});
+    }
+  }).catch((error) => console.error("Error leyendo mensaje de voz:", error))
     .finally(() => { session.pending = Math.max(0, session.pending - 1); });
+}
+
+function configureVoiceRecovery(guildId, session) {
+  session.connection.on("error", (error) => console.error(`[lector:${guildId}] Error de voz:`, error));
+  session.connection.on("stateChange", (oldState, newState) => {
+    console.log(`[lector:${guildId}] ${oldState.status} -> ${newState.status}`);
+  });
+  // Mantén la sesión y vuelve a intentar si Discord/Railway corta temporalmente la conexión.
+  session.reconnectTimer = setInterval(() => {
+    if (voiceReaders.get(guildId) !== session) return;
+    const status = session.connection.state.status;
+    if (status === VoiceConnectionStatus.Disconnected) {
+      console.warn(`[lector:${guildId}] Conexión perdida; reintentando...`);
+      session.connection.rejoin();
+    }
+  }, 8_000);
 }
 
 async function startVoiceReader(interaction) {
@@ -101,28 +116,37 @@ async function startVoiceReader(interaction) {
   const requestedChannel = interaction.options.getChannel("channel");
   const member = await guild.members.fetch(interaction.user.id);
   const channel = requestedChannel || member.voice.channel;
-  if (!channel || channel.type !== ChannelType.GuildVoice) {
-    throw new Error("Indica un canal de voz o únete a uno antes de usar /lector.");
-  }
-  const botPermissions = channel.permissionsFor(guild.members.me);
-  if (!botPermissions?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak, PermissionFlagsBits.ViewChannel])) {
-    throw new Error("Necesito permisos para ver el canal, conectarme y hablar.");
+  if (!channel || channel.type !== ChannelType.GuildVoice) throw new Error("Indica un canal de voz o únete a uno antes de usar /lector.");
+  const botMember = await guild.members.fetchMe();
+  const permissions = channel.permissionsFor(botMember);
+  if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
+    throw new Error("Dame los permisos Ver canal, Conectar y Hablar en ese canal de voz.");
   }
 
   await stopVoiceReader(guild.id);
-  const connection = joinVoiceChannel({ channelId: channel.id, guildId: guild.id, adapterCreator: guild.voiceAdapterCreator, selfDeaf: true });
+  const connection = joinVoiceChannel({
+    channelId: channel.id,
+    guildId: guild.id,
+    adapterCreator: guild.voiceAdapterCreator,
+    selfDeaf: true,
+    selfMute: false,
+    group: `reader-${guild.id}`
+  });
   const player = createAudioPlayer();
   connection.subscribe(player);
-  const session = { channelId: channel.id, connection, player, queue: Promise.resolve(), pending: 0 };
+  const session = { channelId: channel.id, connection, player, queue: Promise.resolve(), pending: 0, reconnectTimer: null };
   voiceReaders.set(guild.id, session);
+  configureVoiceRecovery(guild.id, session);
 
+  // Do not destroy the connection on a slow handshake. Keep the session alive so the
+  // reconnect loop can recover it; the user can explicitly stop it with /detenerlector.
   try {
-    await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
+    await entersState(connection, VoiceConnectionStatus.Ready, 45_000);
+    return { channel, ready: true };
   } catch (error) {
-    await stopVoiceReader(guild.id);
-    throw new Error("No pude conectarme al canal de voz. Comprueba los permisos y vuelve a intentar.");
+    console.error(`[lector:${guild.id}] Aún no llega a Ready:`, error);
+    return { channel, ready: false };
   }
-  return channel;
 }
 
 function verificationLabel(level) {
@@ -148,9 +172,9 @@ function serverOverviewEmbed(guild, owner, channelCount) {
 function listingEmbed(guild, section, items, page) {
   const start = page * ITEMS_PER_PAGE;
   const visible = items.slice(start, start + ITEMS_PER_PAGE);
-  let description;
-  if (section === "roles") description = visible.length ? visible.map((role, i) => `**${start + i + 1}.** ${role} — posición **${role.position}**`).join("\n") : "Este servidor no tiene roles personalizados.";
-  else description = visible.length ? visible.map((emoji, i) => `**${start + i + 1}.** ${emoji} — :${emoji.name}:${emoji.animated ? " (animado)" : ""}`).join("\n") : "Este servidor no tiene emojis personalizados.";
+  const description = section === "roles"
+    ? (visible.length ? visible.map((role, i) => `**${start + i + 1}.** ${role} — posición **${role.position}**`).join("\n") : "Este servidor no tiene roles personalizados.")
+    : (visible.length ? visible.map((emoji, i) => `**${start + i + 1}.** ${emoji} — :${emoji.name}:${emoji.animated ? " (animado)" : ""}`).join("\n") : "Este servidor no tiene emojis personalizados.");
   const pages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
   return new EmbedBuilder().setTitle(`${section === "roles" ? "Roles" : "Emojis"} de ${guild.name}`).setDescription(description).setColor(COLORS.info).setFooter({ text: `${items.length} ${section} • Página ${page + 1}/${pages}` });
 }
@@ -212,13 +236,16 @@ client.on("interactionCreate", async (interaction) => {
   try {
     if (interaction.commandName === "lector") {
       await interaction.deferReply({ ephemeral: true });
-      const channel = await startVoiceReader(interaction);
-      return interaction.editReply({ embeds: [makeEmbed("Lector activado", `Me conecté a ${channel} y leeré los mensajes nuevos de su chat de voz con voz masculina en español. Usa /detenerlector para detenerme.`)] });
+      const result = await startVoiceReader(interaction);
+      const text = result.ready
+        ? `Me conecté a ${result.channel} y leeré los mensajes nuevos de su chat de voz con voz masculina en español. Usa /detenerlector para salir.`
+        : `Sigo intentando conectar con ${result.channel}. Mantendré el lector activo y reintentaré automáticamente; usa /detenerlector para cancelar.`;
+      return interaction.editReply({ embeds: [makeEmbed(result.ready ? "Lector conectado" : "Conexión en curso", text)] });
     }
 
     if (interaction.commandName === "detenerlector") {
       const stopped = await stopVoiceReader(interaction.guildId);
-      return interaction.reply({ embeds: [makeEmbed(stopped ? "Lector detenido" : "Lector inactivo", stopped ? "Salí del canal de voz." : "No había un lector activo.")] , ephemeral: true });
+      return interaction.reply({ embeds: [makeEmbed(stopped ? "Lector detenido" : "Lector inactivo", stopped ? "Salí del canal de voz." : "No había un lector activo.")], ephemeral: true });
     }
 
     if (interaction.commandName === "ban" || interaction.commandName === "kick") {
