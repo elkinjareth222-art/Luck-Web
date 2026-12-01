@@ -15,6 +15,7 @@ const targetOption = {
   type: ApplicationCommandOptionType.User,
   required: true
 };
+
 const reasonOption = {
   name: "razon",
   description: "Motivo de la acción",
@@ -32,7 +33,19 @@ const commands = [
     name: "purge", description: "Elimina mensajes del canal actual", default_member_permissions: "8192",
     options: [{ name: "amount", description: "Cantidad de mensajes que quieres eliminar (1-200)", type: ApplicationCommandOptionType.Integer, required: true, min_value: 1, max_value: 200 }]
   },
-  { name: "serverinfo", description: "Muestra información del servidor" }
+  { name: "serverinfo", description: "Muestra información del servidor" },
+  {
+    name: "lector",
+    description: "Lee los mensajes del canal de voz seleccionado con voz masculina",
+    dm_permission: false,
+    options: [{
+      name: "channel",
+      description: "Canal de voz donde se conectará el bot",
+      type: ApplicationCommandOptionType.Channel,
+      required: false,
+      channel_types: [ChannelType.GuildVoice, ChannelType.GuildStageVoice]
+    }]
+  }
 ];
 
 (async () => {
