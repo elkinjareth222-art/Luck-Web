@@ -4,19 +4,17 @@ require("dotenv").config();
 const commands = [
   {
     name: "lock",
-    description: "Bloquea un canal",
-    default_member_permissions: "16",
-    options: [{ name: "channel", description: "Canal que quieres bloquear", type: 7, required: false }]
+    description: "Bloquea el canal donde ejecutas el comando",
+    default_member_permissions: "16"
   },
   {
     name: "unlock",
-    description: "Desbloquea un canal",
-    default_member_permissions: "16",
-    options: [{ name: "channel", description: "Canal que quieres desbloquear", type: 7, required: false }]
+    description: "Desbloquea el canal donde ejecutas el comando",
+    default_member_permissions: "16"
   },
   {
     name: "purge",
-    description: "Elimina mensajes de un canal",
+    description: "Elimina mensajes del canal donde ejecutas el comando",
     default_member_permissions: "8192",
     options: [{ name: "amount", description: "Cantidad de mensajes (1-200)", type: 4, required: true, min_value: 1, max_value: 200 }]
   },

@@ -29,7 +29,7 @@ function makeEmbed(title, description, color = COLORS.success) {
 
 async function lockChannel(channel) {
   if (!channel || channel.type !== ChannelType.GuildText) {
-    throw new Error("El canal debe ser un canal de texto.");
+    throw new Error("El comando solo funciona en canales de texto.");
   }
 
   await channel.permissionOverwrites.edit(channel.guild.roles.everyone, {
@@ -42,7 +42,7 @@ async function lockChannel(channel) {
 
 async function unlockChannel(channel) {
   if (!channel || channel.type !== ChannelType.GuildText) {
-    throw new Error("El canal debe ser un canal de texto.");
+    throw new Error("El comando solo funciona en canales de texto.");
   }
 
   await channel.permissionOverwrites.edit(channel.guild.roles.everyone, {
@@ -55,7 +55,7 @@ async function unlockChannel(channel) {
 
 async function purgeChannel(channel, amount) {
   if (!channel || channel.type !== ChannelType.GuildText) {
-    throw new Error("El canal debe ser un canal de texto.");
+    throw new Error("El comando solo funciona en canales de texto.");
   }
   if (!Number.isInteger(amount) || amount < 1 || amount > 200) {
     throw new Error("La cantidad debe estar entre 1 y 200.");
@@ -102,7 +102,7 @@ client.on("interactionCreate", async (interaction) => {
       }
 
       await interaction.deferReply();
-      const channel = interaction.options.getChannel("channel") || interaction.channel;
+      const channel = interaction.channel;
       await lockChannel(channel);
       return interaction.editReply({ embeds: [makeEmbed("Canal bloqueado", `🔒 Se bloqueó ${channel}.`)] });
     }
@@ -113,7 +113,7 @@ client.on("interactionCreate", async (interaction) => {
       }
 
       await interaction.deferReply();
-      const channel = interaction.options.getChannel("channel") || interaction.channel;
+      const channel = interaction.channel;
       await unlockChannel(channel);
       return interaction.editReply({ embeds: [makeEmbed("Canal desbloqueado", `🔓 Se desbloqueó ${channel}.`)] });
     }
@@ -126,7 +126,7 @@ client.on("interactionCreate", async (interaction) => {
       await interaction.deferReply({ ephemeral: true });
       const amount = interaction.options.getInteger("amount", true);
       const deleted = await purgeChannel(interaction.channel, amount);
-      return interaction.editReply({ embeds: [makeEmbed("Limpieza completada", `🧹 Se eliminaron ${deleted} mensajes.`)] });
+      return interaction.editReply({ embeds: [makeEmbed("Limpieza completada", `🧹 Se eliminaron ${deleted} mensajes en ${interaction.channel}.`)] });
     }
 
     if (interaction.commandName === "serverinfo") {
@@ -159,7 +159,7 @@ client.on("messageCreate", async (message) => {
         return message.reply({ embeds: [makeEmbed("Permiso denegado", "No tienes permiso para bloquear canales.", COLORS.error)] });
       }
 
-      const channel = message.mentions.channels.first() || message.channel;
+      const channel = message.channel;
       await lockChannel(channel);
       return message.reply({ embeds: [makeEmbed("Canal bloqueado", `🔒 Se bloqueó ${channel}.`)] });
     }
@@ -169,7 +169,7 @@ client.on("messageCreate", async (message) => {
         return message.reply({ embeds: [makeEmbed("Permiso denegado", "No tienes permiso para desbloquear canales.", COLORS.error)] });
       }
 
-      const channel = message.mentions.channels.first() || message.channel;
+      const channel = message.channel;
       await unlockChannel(channel);
       return message.reply({ embeds: [makeEmbed("Canal desbloqueado", `🔓 Se desbloqueó ${channel}.`)] });
     }
@@ -189,7 +189,7 @@ client.on("messageCreate", async (message) => {
       }
 
       const deleted = await purgeChannel(message.channel, amount);
-      return message.channel.send({ embeds: [makeEmbed("Limpieza completada", `🧹 Se eliminaron ${deleted} mensajes.`)] });
+      return message.channel.send({ embeds: [makeEmbed("Limpieza completada", `🧹 Se eliminaron ${deleted} mensajes en ${message.channel}.`)] });
     }
 
     if (command === "serverinfo") {
