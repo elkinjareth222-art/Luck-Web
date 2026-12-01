@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#17181b">
-  <title>Luck Web — Scripts para Roblox Studio</title>
+  <title>Luck Web — Proyectos para Roblox Studio</title>
   <style>
     :root { color-scheme: dark; --bg:#17181b; --text:#f2f2f3; --muted:#a4a6ad; --line:#36383f; }
     * { box-sizing:border-box; }
@@ -32,12 +32,12 @@
     .section-heading { margin-bottom:22px; }
     .section-heading h2 { margin:0; font-size:27px; letter-spacing:-.8px; }
     .section-heading p { margin:7px 0 0; color:var(--muted); font-size:14px; }
-    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
-    .card { min-height:215px; padding:22px; border:1px solid var(--line); border-radius:15px; background:linear-gradient(145deg,#26282d,#1d1f23); transition:.2s; }
+    .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:16px; }
+    .card { min-height:205px; padding:22px; border:1px solid var(--line); border-radius:15px; background:linear-gradient(145deg,#26282d,#1d1f23); transition:.2s; }
     .card:hover { transform:translateY(-4px); border-color:#62646c; }
     .card-icon { display:grid; width:39px; height:39px; place-items:center; margin-bottom:20px; border:1px solid #ffffff15; border-radius:11px; background:#ffffff09; color:#d3d4d8; }
     .card h3 { margin:0 0 9px; font-size:17px; }
-    .card p { min-height:43px; margin:0; color:var(--muted); font-size:13px; line-height:1.65; }
+    .card p { margin:0; color:var(--muted); font-size:13px; line-height:1.65; }
     .tag { display:inline-block; margin-top:17px; padding:5px 9px; border:1px solid var(--line); border-radius:999px; color:#c4c6cc; font-size:11px; }
     .about { display:grid; grid-template-columns:1.2fr .8fr; gap:24px; align-items:center; padding:28px; border:1px solid var(--line); border-radius:16px; background:#ffffff06; }
     .about h2 { margin:0 0 10px; font-size:24px; }
@@ -54,7 +54,7 @@
     <div class="container">
       <nav aria-label="Navegación principal">
         <a class="brand" href="#"><span class="brand-icon">✦</span>Luck Web</a>
-        <div class="nav-links"><a href="#scripts">Scripts</a><a href="#sobre">Sobre</a></div>
+        <div class="nav-links"><a href="#scripts">Proyectos</a><a href="#sobre">Sobre</a></div>
       </nav>
     </div>
   </header>
@@ -62,29 +62,50 @@
     <section class="hero">
       <div class="container">
         <div class="eyebrow"><span class="status-dot"></span>PROYECTOS PARA ROBLOX STUDIO</div>
-        <h1>Ideas que se convierten<br><span>en experiencias.</span></h1>
-        <p>Bienvenido a Luck Web: un espacio para compartir scripts, herramientas y recursos creados para tus proyectos de Roblox Studio.</p>
+        <h1>Luck Web<br><span>scripts y herramientas.</span></h1>
+        <p>Explora cuatro proyectos para crear, organizar y probar funciones en tus propias experiencias de Roblox Studio.</p>
         <div class="buttons">
-          <a class="button primary" href="#scripts">Explorar proyectos ↓</a>
-          <a class="button" href="#sobre">Conocer Luck Web</a>
+          <a class="button primary" href="#scripts">Ver los proyectos ↓</a>
+          <a class="button" href="#sobre">Sobre Luck Web</a>
         </div>
       </div>
     </section>
     <section id="scripts">
       <div class="container">
-        <div class="section-heading"><h2>Proyectos destacados</h2><p>Recursos para aprender y construir en Roblox Studio.</p></div>
+        <div class="section-heading"><h2>Los 4 proyectos</h2><p>Descripciones y herramientas pensadas para desarrollo y pruebas autorizadas.</p></div>
         <div class="grid">
-          <article class="card"><div class="card-icon">⌘</div><h3>Interfaz de juego</h3><p>Componentes visuales para organizar menús e información dentro de tu experiencia.</p><span class="tag">Roblox Studio</span></article>
-          <article class="card"><div class="card-icon">◈</div><h3>Sistema de monedas</h3><p>Una base para diseñar y probar una economía sencilla en tu propio juego.</p><span class="tag">Ejemplo educativo</span></article>
-          <article class="card"><div class="card-icon">⚙</div><h3>Herramientas de desarrollo</h3><p>Pequeñas utilidades para mantener tus proyectos más ordenados y fáciles de ampliar.</p><span class="tag">En desarrollo</span></article>
+          <article class="card">
+            <div class="card-icon">⚔</div>
+            <h3>Duel Panel</h3>
+            <p>Panel de pruebas para tu propia experiencia: controles de movimiento configurables, interfaz visual y herramientas de práctica en un entorno privado. No incluye funciones para apuntar automáticamente ni quitar objetos a otros jugadores.</p>
+            <span class="tag">Pruebas en Roblox Studio</span>
+          </article>
+          <article class="card">
+            <div class="card-icon">⌁</div>
+            <h3>Packet Lagger</h3>
+            <p>Concepto de herramienta para simular condiciones de red y comprobar cómo responde tu propio juego ante la latencia. Úsala solo en un entorno de prueba privado, sin afectar partidas ni jugadores.</p>
+            <span class="tag">Simulación de red</span>
+          </article>
+          <article class="card">
+            <div class="card-icon">⌨</div>
+            <h3>Code Spiner</h3>
+            <p>Ayuda a organizar códigos promocionales oficiales que compartan los creadores y a llevar un registro de cuáles ya probaste. Canjea los códigos manualmente por los canales oficiales.</p>
+            <span class="tag">Organizador de códigos</span>
+          </article>
+          <article class="card">
+            <div class="card-icon">◉</div>
+            <h3>Ping Lagger</h3>
+            <p>Panel informativo para observar el ping y evaluar el movimiento de personajes en tu propia experiencia de prueba. Sirve para detectar problemas de latencia, no para obtener velocidad injusta en juegos ajenos.</p>
+            <span class="tag">Diagnóstico de latencia</span>
+          </article>
         </div>
       </div>
     </section>
     <section id="sobre">
       <div class="container">
         <div class="about">
-          <div><h2>Sobre Luck Web</h2><p>Luck Web reúne proyectos y recursos para creadores de Roblox. La idea es compartir contenido claro, útil y pensado para usarse en experiencias propias desde Roblox Studio.</p></div>
-          <div class="note">✦ Usa los recursos de forma responsable y respeta las reglas de Roblox. Esta página está pensada para desarrollo legítimo en Roblox Studio.</div>
+          <div><h2>Sobre Luck Web</h2><p>Luck Web presenta proyectos para creadores que desarrollan sus propias experiencias en Roblox Studio. Las funciones de red, movimiento y juego deben probarse únicamente en entornos autorizados.</p></div>
+          <div class="note">✦ Respeta las reglas de Roblox y a los demás jugadores. No uses herramientas para obtener ventajas en juegos ajenos, interferir con partidas o acceder a funciones sin autorización.</div>
         </div>
       </div>
     </section>
