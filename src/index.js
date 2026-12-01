@@ -101,9 +101,10 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ embeds: [makeEmbed("Permiso denegado", "No tienes permiso para bloquear canales.", COLORS.error)], ephemeral: true });
       }
 
+      await interaction.deferReply();
       const channel = interaction.options.getChannel("channel") || interaction.channel;
       await lockChannel(channel);
-      return interaction.reply({ embeds: [makeEmbed("Canal bloqueado", `🔒 Se bloqueó ${channel}.`)] });
+      return interaction.editReply({ embeds: [makeEmbed("Canal bloqueado", `🔒 Se bloqueó ${channel}.`)] });
     }
 
     if (interaction.commandName === "unlock") {
@@ -111,9 +112,10 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ embeds: [makeEmbed("Permiso denegado", "No tienes permiso para desbloquear canales.", COLORS.error)], ephemeral: true });
       }
 
+      await interaction.deferReply();
       const channel = interaction.options.getChannel("channel") || interaction.channel;
       await unlockChannel(channel);
-      return interaction.reply({ embeds: [makeEmbed("Canal desbloqueado", `🔓 Se desbloqueó ${channel}.`)] });
+      return interaction.editReply({ embeds: [makeEmbed("Canal desbloqueado", `🔓 Se desbloqueó ${channel}.`)] });
     }
 
     if (interaction.commandName === "purge") {
@@ -121,15 +123,16 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ embeds: [makeEmbed("Permiso denegado", "No tienes permiso para eliminar mensajes.", COLORS.error)], ephemeral: true });
       }
 
-      const amount = interaction.options.getInteger("amount", true);
       await interaction.deferReply({ ephemeral: true });
+      const amount = interaction.options.getInteger("amount", true);
       const deleted = await purgeChannel(interaction.channel, amount);
       return interaction.editReply({ embeds: [makeEmbed("Limpieza completada", `🧹 Se eliminaron ${deleted} mensajes.`)] });
     }
 
     if (interaction.commandName === "serverinfo") {
+      await interaction.deferReply();
       const owner = await interaction.guild.fetchOwner();
-      return interaction.reply({ embeds: [serverInfoEmbed(interaction.guild, owner)] });
+      return interaction.editReply({ embeds: [serverInfoEmbed(interaction.guild, owner)] });
     }
   } catch (error) {
     console.error(error);
