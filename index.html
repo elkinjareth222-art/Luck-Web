@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#17181b">
+  <title>Luck Web — Scripts para Roblox Studio</title>
+  <style>
+    :root { color-scheme: dark; --bg:#17181b; --text:#f2f2f3; --muted:#a4a6ad; --line:#36383f; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; background:radial-gradient(ellipse at 50% -20%,#41434b 0,transparent 48%),var(--bg); color:var(--text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    a { color:inherit; text-decoration:none; }
+    .container { width:min(1080px,calc(100% - 40px)); margin:0 auto; }
+    header { height:76px; display:flex; align-items:center; border-bottom:1px solid #ffffff0d; }
+    nav { display:flex; align-items:center; justify-content:space-between; width:100%; }
+    .brand { display:flex; align-items:center; gap:11px; font-size:18px; font-weight:750; letter-spacing:-.5px; }
+    .brand-icon { display:grid; width:35px; height:35px; place-items:center; border:1px solid #ffffff24; border-radius:11px; background:linear-gradient(145deg,#45474e,#25262b); }
+    .nav-links { display:flex; gap:28px; color:var(--muted); font-size:14px; }
+    .nav-links a:hover { color:var(--text); }
+    .hero { min-height:470px; display:grid; place-items:center; text-align:center; padding:75px 0 65px; }
+    .eyebrow { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:999px; padding:8px 13px; background:#ffffff08; color:#d0d1d5; font-size:12px; }
+    .status-dot { width:7px; height:7px; border-radius:50%; background:#b6b8bf; box-shadow:0 0 10px #d1d2d7; }
+    h1 { max-width:760px; margin:23px auto 16px; font-size:clamp(42px,8vw,76px); line-height:.99; letter-spacing:-5px; }
+    h1 span { color:#a7a9b0; }
+    .hero p { max-width:570px; margin:0 auto; color:var(--muted); font-size:17px; line-height:1.7; }
+    .buttons { display:flex; justify-content:center; gap:12px; margin-top:30px; }
+    .button { display:inline-flex; min-height:44px; align-items:center; justify-content:center; padding:0 18px; border:1px solid var(--line); border-radius:10px; background:#ffffff08; font-size:14px; font-weight:650; transition:.2s; }
+    .button:hover { transform:translateY(-2px); background:#ffffff12; }
+    .button.primary { border-color:#e0e1e5; background:#e0e1e5; color:#17181b; }
+    section { padding:48px 0; }
+    .section-heading { margin-bottom:22px; }
+    .section-heading h2 { margin:0; font-size:27px; letter-spacing:-.8px; }
+    .section-heading p { margin:7px 0 0; color:var(--muted); font-size:14px; }
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+    .card { min-height:215px; padding:22px; border:1px solid var(--line); border-radius:15px; background:linear-gradient(145deg,#26282d,#1d1f23); transition:.2s; }
+    .card:hover { transform:translateY(-4px); border-color:#62646c; }
+    .card-icon { display:grid; width:39px; height:39px; place-items:center; margin-bottom:20px; border:1px solid #ffffff15; border-radius:11px; background:#ffffff09; color:#d3d4d8; }
+    .card h3 { margin:0 0 9px; font-size:17px; }
+    .card p { min-height:43px; margin:0; color:var(--muted); font-size:13px; line-height:1.65; }
+    .tag { display:inline-block; margin-top:17px; padding:5px 9px; border:1px solid var(--line); border-radius:999px; color:#c4c6cc; font-size:11px; }
+    .about { display:grid; grid-template-columns:1.2fr .8fr; gap:24px; align-items:center; padding:28px; border:1px solid var(--line); border-radius:16px; background:#ffffff06; }
+    .about h2 { margin:0 0 10px; font-size:24px; }
+    .about p { margin:0; color:var(--muted); line-height:1.7; font-size:14px; }
+    .note { padding:16px; border:1px solid #ffffff12; border-radius:12px; background:#ffffff06; color:#c6c7cc; font-size:13px; line-height:1.6; }
+    footer { margin-top:45px; padding:24px 0; border-top:1px solid #ffffff0d; color:var(--muted); font-size:12px; }
+    footer .container { display:flex; justify-content:space-between; gap:16px; }
+    @media (max-width:700px) { .nav-links{gap:15px;font-size:12px} .hero{min-height:410px;padding:60px 0} h1{letter-spacing:-3px} .grid{grid-template-columns:1fr} .card{min-height:auto} .about{grid-template-columns:1fr;padding:22px} }
+    @media (max-width:420px) { .container{width:min(100% - 28px,1080px)} .nav-links{gap:11px} .brand{font-size:16px} .buttons{flex-direction:column} .button{width:100%} footer .container{flex-direction:column} }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav aria-label="Navegación principal">
+        <a class="brand" href="#"><span class="brand-icon">✦</span>Luck Web</a>
+        <div class="nav-links"><a href="#scripts">Scripts</a><a href="#sobre">Sobre</a></div>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow"><span class="status-dot"></span>PROYECTOS PARA ROBLOX STUDIO</div>
+        <h1>Ideas que se convierten<br><span>en experiencias.</span></h1>
+        <p>Bienvenido a Luck Web: un espacio para compartir scripts, herramientas y recursos creados para tus proyectos de Roblox Studio.</p>
+        <div class="buttons">
+          <a class="button primary" href="#scripts">Explorar proyectos ↓</a>
+          <a class="button" href="#sobre">Conocer Luck Web</a>
+        </div>
+      </div>
+    </section>
+    <section id="scripts">
+      <div class="container">
+        <div class="section-heading"><h2>Proyectos destacados</h2><p>Recursos para aprender y construir en Roblox Studio.</p></div>
+        <div class="grid">
+          <article class="card"><div class="card-icon">⌘</div><h3>Interfaz de juego</h3><p>Componentes visuales para organizar menús e información dentro de tu experiencia.</p><span class="tag">Roblox Studio</span></article>
+          <article class="card"><div class="card-icon">◈</div><h3>Sistema de monedas</h3><p>Una base para diseñar y probar una economía sencilla en tu propio juego.</p><span class="tag">Ejemplo educativo</span></article>
+          <article class="card"><div class="card-icon">⚙</div><h3>Herramientas de desarrollo</h3><p>Pequeñas utilidades para mantener tus proyectos más ordenados y fáciles de ampliar.</p><span class="tag">En desarrollo</span></article>
+        </div>
+      </div>
+    </section>
+    <section id="sobre">
+      <div class="container">
+        <div class="about">
+          <div><h2>Sobre Luck Web</h2><p>Luck Web reúne proyectos y recursos para creadores de Roblox. La idea es compartir contenido claro, útil y pensado para usarse en experiencias propias desde Roblox Studio.</p></div>
+          <div class="note">✦ Usa los recursos de forma responsable y respeta las reglas de Roblox. Esta página está pensada para desarrollo legítimo en Roblox Studio.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="container"><span>© 2026 Luck Web</span><span>Hecho para creadores de Roblox Studio</span></div></footer>
+</body>
+</html>
