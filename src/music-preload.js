@@ -1,3 +1,11 @@
+// Set FFmpeg before loading voice/prism-media so non-Opus sources can be transcoded.
+try {
+  const ffmpegPath = require("ffmpeg-static");
+  if (ffmpegPath) process.env.FFMPEG_PATH = ffmpegPath;
+} catch (error) {
+  console.error("[music] ffmpeg-static is unavailable:", error.message);
+}
+
 const {
   Client, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   StringSelectMenuBuilder, PermissionFlagsBits
@@ -24,14 +32,14 @@ Client.prototype.login = function musicLogin(...args) {
       .setTimestamp();
 
     const controls = (session) => [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`music:previous:${session.guildId}`).setEmoji("⏭️").setLabel("Anterior").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`music:pause:${session.guildId}`).setEmoji("▶️").setLabel("Pausar").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`music:resume:${session.guildId}`).setEmoji("⏸️").setLabel("Continuar").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`music:random:${session.guildId}`).setEmoji("⏮️").setLabel("Aleatoria").setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId(`music:previous:${session.guildId}`).setEmoji("⏮️").setLabel("Anterior").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`music:pause:${session.guildId}`).setEmoji("⏸️").setLabel("Pausar").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`music:resume:${session.guildId}`).setEmoji("▶️").setLabel("Continuar").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`music:random:${session.guildId}`).setEmoji("🔀").setLabel("Aleatoria").setStyle(ButtonStyle.Secondary)
     )];
 
     async function updatePanel(session) {
-      if (session.panel) await session.panel.edit({ embeds: [musicEmbed(session)], components: controls(session) }).catch((error) => console.error("Music panel edit failed:", error));
+      if (session.panel) await session.panel.edit({ embeds: [musicEmbed(session)], components: controls(session) }).catch((error) => console.error("[music] panel edit failed:", error));
     }
 
     function stopSession(guildId) {
@@ -88,17 +96,17 @@ Client.prototype.login = function musicLogin(...args) {
       connection.on("stateChange", (before, after) => console.log(`[music:${guild.id}] voice ${before.status} -> ${after.status}`));
       player.on("error", (error) => {
         console.error(`[music:${guild.id}] audio player error:`, error);
-        if (!session.transitioning) advance(session);
+        if (!session.transitioning) void advance(session);
       });
       player.on("stateChange", (before, after) => {
-        if (before.status === AudioPlayerStatus.Playing && after.status === AudioPlayerStatus.Idle && !session.transitioning) advance(session);
+        if (before.status === AudioPlayerStatus.Playing && after.status === AudioPlayerStatus.Idle && !session.transitioning) void advance(session);
       });
       try {
         await entersState(connection, VoiceConnectionStatus.Ready, 25_000);
       } catch (error) {
         console.error(`[music:${guild.id}] voice handshake failed:`, error);
         stopSession(guild.id);
-        throw new Error("No se pudo conectar al canal de voz. Comprueba permisos y que el hosting permita UDP saliente.");
+        throw new Error("No se pudo conectar al canal de voz. Revisa permisos y que el hosting permita UDP saliente.");
       }
       return session;
     }
@@ -110,31 +118,33 @@ Client.prototype.login = function musicLogin(...args) {
       await updatePanel(session);
       try {
         await entersState(session.connection, VoiceConnectionStatus.Ready, 20_000);
-        // Request the media stream only after the user chose a search result.
-        const source = await play.stream(track.url);
-        const resource = createAudioResource(source.stream, { inputType: source.type });
+        // Request a Discord-compatible stream; play-dl returns both the stream and its input type.
+        const source = await play.stream(track.url, { discordPlayerCompatibility: true });
+        const resource = createAudioResource(source.stream, { inputType: source.type, inlineVolume: true });
+        if (resource.volume) resource.volume.setVolume(0.7);
         session.player.play(resource);
-        await entersState(session.player, AudioPlayerStatus.Playing, 20_000);
+        await entersState(session.player, AudioPlayerStatus.Playing, 25_000);
         session.transitioning = false;
         await updatePanel(session);
+        console.log(`[music:${session.guildId}] playing ${track.title} (${track.url})`);
       } catch (error) {
         session.transitioning = false;
         console.error(`[music:${session.guildId}] playback failed for ${track.url}:`, error);
-        await session.textChannel.send({ embeds: [new EmbedBuilder().setColor(0xed4245).setDescription(`No se pudo reproducir **${track.title}**. Prueba otro resultado.`)] }).catch(() => {});
-        advance(session);
+        await session.textChannel.send({ embeds: [new EmbedBuilder().setColor(0xed4245).setDescription(`No se pudo reproducir **${track.title}**: ${error.message || "error de stream"}`)] }).catch(() => {});
+        await advance(session);
       }
     }
 
-    function advance(session) {
+    async function advance(session) {
       if (sessions.get(session.guildId) !== session || session.transitioning) return;
       const next = session.queue.shift();
       if (!next) {
         session.current = null;
-        updatePanel(session);
+        await updatePanel(session);
         return;
       }
       if (session.current) session.history.push(session.current);
-      void playTrack(session, next);
+      await playTrack(session, next);
     }
 
     async function useSelectedTrack(choice, track, interaction) {
@@ -142,13 +152,16 @@ Client.prototype.login = function musicLogin(...args) {
       session.pool = choice.tracks;
       if (session.current) {
         session.queue.push(track);
-        await interaction.editReply({ content: `Añadí **${track.title}** a la cola.`, embeds: [], components: [] });
+        await choice.message.edit({ content: `Añadí **${track.title}** a la cola.`, embeds: [], components: [] });
+        await interaction.followUp({ content: `Añadí **${track.title}** a la cola.`, ephemeral: true }).catch(() => {});
         return;
       }
       session.queue.push(...choice.tracks.filter((candidate) => candidate.url !== track.url));
       session.panel = choice.message;
+      // Do not call interaction.editReply after this: the select interaction controls the
+      // same message and that would immediately remove these player buttons.
       await session.panel.edit({ content: "", embeds: [musicEmbed(session)], components: controls(session) });
-      await interaction.editReply({ content: `Conectado a **${choice.voiceChannel.name}**. Reproduciendo **${track.title}**.`, embeds: [], components: [] }).catch(() => {});
+      await interaction.followUp({ content: `Conectado a **${choice.voiceChannel.name}**; reproduciendo **${track.title}**.`, ephemeral: true }).catch(() => {});
       await playTrack(session, track);
     }
 
@@ -178,7 +191,8 @@ Client.prototype.login = function musicLogin(...args) {
           const member = await interaction.guild.members.fetch(interaction.user.id);
           const voiceChannel = member.voice.channel;
           if (!voiceChannel) return interaction.reply({ content: "Únete primero a un canal de voz para pedir música.", ephemeral: true });
-          await interaction.deferReply({ ephemeral: true });
+          // Public response: after selecting, the same message becomes the player panel.
+          await interaction.deferReply();
           const query = interaction.options.getString("cancion", true).trim();
           const tracks = await searchTracks(query, interaction.user.id);
           return showChoices({ guild: interaction.guild, voiceChannel, textChannel: interaction.channel, requesterId: interaction.user.id, tracks, interaction });
@@ -205,6 +219,7 @@ Client.prototype.login = function musicLogin(...args) {
             await useSelectedTrack(choice, track, interaction);
           } catch (error) {
             console.error("Could not start selected track:", error);
+            await choice.message.edit({ content: `No se pudo iniciar: ${error.message}`, embeds: [], components: [] }).catch(() => {});
             await interaction.followUp({ content: error.message || "No se pudo iniciar la reproducción.", ephemeral: true }).catch(() => {});
           }
           return;
@@ -245,7 +260,6 @@ Client.prototype.login = function musicLogin(...args) {
 
     this.on("messageCreate", async (message) => {
       if (!message.guild || message.author.bot) return;
-      // Accept .query, !query, and ,query. The punctuation is a search prefix, not part of the query.
       const match = message.content.trim().match(/^([.! ,])\s*(.+)$/s);
       if (!match) return;
       const query = match[2].trim();
