@@ -1,53 +1,48 @@
 const { REST, Routes } = require("discord.js");
-const dotenv = require("dotenv");
-
-dotenv.config();
+require("dotenv").config();
 
 const commands = [
   {
     name: "lock",
     description: "Bloquea un canal",
-    dm_permission: false,
-    default_member_permissions: "1",
+    default_member_permissions: "16",
     options: [{ name: "channel", description: "Canal que quieres bloquear", type: 7, required: false }]
   },
   {
     name: "unlock",
     description: "Desbloquea un canal",
-    dm_permission: false,
-    default_member_permissions: "1",
+    default_member_permissions: "16",
     options: [{ name: "channel", description: "Canal que quieres desbloquear", type: 7, required: false }]
   },
   {
     name: "purge",
     description: "Elimina mensajes de un canal",
-    dm_permission: false,
-    default_member_permissions: "32",
+    default_member_permissions: "8192",
     options: [{ name: "amount", description: "Cantidad de mensajes (1-200)", type: 4, required: true, min_value: 1, max_value: 200 }]
   },
   {
     name: "serverinfo",
-    description: "Muestra información del servidor",
-    dm_permission: false
+    description: "Muestra información del servidor"
   }
 ];
 
-const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_TOKEN);
-
 (async () => {
-  try {
-    if (!process.env.DISCORD_TOKEN || !process.env.DISCORD_CLIENT_ID) {
-      throw new Error("Configura DISCORD_TOKEN y DISCORD_CLIENT_ID.");
-    }
+  const { DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_GUILD_ID } = process.env;
 
+  if (!DISCORD_TOKEN || !DISCORD_CLIENT_ID || !DISCORD_GUILD_ID) {
+    console.error("Configura DISCORD_TOKEN, DISCORD_CLIENT_ID y DISCORD_GUILD_ID.");
+    process.exit(1);
+  }
+
+  try {
+    const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
     await rest.put(
-      Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, process.env.DISCORD_GUILD_ID),
+      Routes.applicationGuildCommands(DISCORD_CLIENT_ID, DISCORD_GUILD_ID),
       { body: commands }
     );
-
-    console.log("Comandos registrados correctamente.");
+    console.log("Comandos registrados correctamente en el servidor indicado.");
   } catch (error) {
-    console.error(error);
+    console.error("No se pudieron registrar los comandos:", error);
     process.exit(1);
   }
 })();
