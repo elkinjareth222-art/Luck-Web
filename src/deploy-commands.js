@@ -13,7 +13,6 @@ const giveawayOptions = [
   { name: "owner", description: "Miembro que entrega el premio (opcional)", type: ApplicationCommandOptionType.User, required: false },
   { name: "rol_requerido", description: "Solo este rol podrá participar (opcional)", type: ApplicationCommandOptionType.Role, required: false }
 ];
-
 const commands = [
   { name: "ban", description: "Banea a un usuario del servidor", default_member_permissions: "4", options: [targetOption, reasonOption] },
   { name: "kick", description: "Expulsa a un usuario del servidor", default_member_permissions: "2", options: [targetOption, reasonOption] },
@@ -24,7 +23,9 @@ const commands = [
   { name: "lector", description: "Lee mensajes nuevos del chat de un canal de voz", options: [{ name: "channel", description: "Canal de voz (si se omite, usa donde estás)", type: ApplicationCommandOptionType.Channel, required: false, channel_types: [ChannelType.GuildVoice] }] },
   { name: "detenerlector", description: "Detiene el lector de mensajes de voz" },
   { name: "cookiegame", description: "Sé el primero en pulsar la 🍪" },
-  { name: "sorteo", description: "Crea un sorteo con botón para participar", default_member_permissions: "32", options: giveawayOptions }
+  { name: "sorteo", description: "Crea un sorteo con botón para participar", default_member_permissions: "32", options: giveawayOptions },
+  { name: "cancion", description: "Busca y reproduce música en tu canal de voz", options: [{ name: "cancion", description: "Nombre o enlace de la canción", type: ApplicationCommandOptionType.String, required: true, max_length: 200 }] },
+  { name: "stop", description: "Detiene la música y desconecta el bot del canal de voz" }
 ];
 
 (async () => {
