@@ -17,7 +17,6 @@ const ticketCommand = {
     ] }
   ]
 };
-
 const commands = [
   { name: "ban", description: "Banea a un usuario del servidor", default_member_permissions: "4", options: [targetOption, reasonOption] },
   { name: "kick", description: "Expulsa a un usuario del servidor", default_member_permissions: "2", options: [targetOption, reasonOption] },

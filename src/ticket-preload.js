@@ -1,12 +1,13 @@
 const {
   Client, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType,
-  PermissionFlagsBits, ApplicationCommandOptionType, REST, Routes
+  RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder,
+  TextInputStyle, ChannelType, PermissionFlagsBits
 } = require("discord.js");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const CONFIG_FILE = path.join(process.env.TICKET_DATA_DIR || process.cwd(), "ticket-config.json");
+const DEFAULT_WELCOME = "Describe tu solicitud y el equipo te atenderá aquí.";
 const originalLogin = Client.prototype.login;
 
 function installTicketHandlers(client) {
@@ -15,20 +16,23 @@ function installTicketHandlers(client) {
   const configs = new Map();
   const creationQueues = new Map();
 
-  const getConfig = (guildId) => configs.get(guildId) || { supportRoleIds: [], categoryId: null };
+  const getConfig = (guildId) => configs.get(guildId) || {
+    supportRoleIds: [], categoryId: null, panelChannelId: null, welcomeMessage: ""
+  };
   const saveConfig = async (guildId, config) => {
     configs.set(guildId, config);
-    const serialized = Object.fromEntries(configs);
     await fs.mkdir(path.dirname(CONFIG_FILE), { recursive: true });
-    await fs.writeFile(CONFIG_FILE, JSON.stringify(serialized, null, 2), "utf8");
+    await fs.writeFile(CONFIG_FILE, JSON.stringify(Object.fromEntries(configs), null, 2), "utf8");
   };
   const loadConfig = async () => {
     try {
       const data = JSON.parse(await fs.readFile(CONFIG_FILE, "utf8"));
-      for (const [guildId, config] of Object.entries(data)) {
+      for (const [guildId, value] of Object.entries(data)) {
         configs.set(guildId, {
-          supportRoleIds: Array.isArray(config.supportRoleIds) ? config.supportRoleIds.slice(0, 5) : [],
-          categoryId: typeof config.categoryId === "string" ? config.categoryId : null
+          supportRoleIds: Array.isArray(value.supportRoleIds) ? value.supportRoleIds.slice(0, 5) : [],
+          categoryId: typeof value.categoryId === "string" ? value.categoryId : null,
+          panelChannelId: typeof value.panelChannelId === "string" ? value.panelChannelId : null,
+          welcomeMessage: typeof value.welcomeMessage === "string" ? value.welcomeMessage.slice(0, 1800) : ""
         });
       }
     } catch (error) {
@@ -40,19 +44,25 @@ function installTicketHandlers(client) {
     const config = getConfig(guildId);
     const roles = config.supportRoleIds.length ? config.supportRoleIds.map((id) => `<@&${id}>`).join(", ") : "Sin roles asignados";
     const category = config.categoryId ? `<#${config.categoryId}>` : "Se creará automáticamente **TicKet**";
+    const panelChannel = config.panelChannelId ? `<#${config.panelChannelId}>` : "Se publicará donde ejecutes `/ticket panel`";
+    const welcome = config.welcomeMessage || DEFAULT_WELCOME;
     return new EmbedBuilder().setColor(0x5865f2).setTitle("Configuración privada de tickets")
-      .setDescription(`${note ? `${note}\n\n` : ""}**Roles de soporte (máximo 5):** ${roles}\n**Categoría:** ${category}\n\nSelecciona los roles y la categoría abajo. Los cambios se guardan automáticamente.`);
+      .setDescription(`${note ? `${note}\n\n` : ""}**Roles de soporte (máximo 5):** ${roles}\n**Categoría de tickets:** ${category}\n**Canal para publicar el panel:** ${panelChannel}\n**Mensaje de bienvenida:**\n${welcome.slice(0, 700)}\n\nSelecciona roles, categoría y canal; usa el botón para editar la bienvenida. Los cambios se guardan automáticamente.`);
   };
   const configurationComponents = () => {
-    const roleMenu = new RoleSelectMenuBuilder().setCustomId("ticket:config:roles")
+    const roles = new RoleSelectMenuBuilder().setCustomId("ticket:config:roles")
       .setPlaceholder("Selecciona hasta 5 roles de soporte").setMinValues(1).setMaxValues(5);
-    const categoryMenu = new ChannelSelectMenuBuilder().setCustomId("ticket:config:category")
-      .setPlaceholder("Selecciona la categoría de tickets").setChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1);
+    const category = new ChannelSelectMenuBuilder().setCustomId("ticket:config:category")
+      .setPlaceholder("Categoría donde se crearán los tickets").setChannelTypes(ChannelType.GuildCategory).setMinValues(1).setMaxValues(1);
+    const panelChannel = new ChannelSelectMenuBuilder().setCustomId("ticket:config:panel-channel")
+      .setPlaceholder("Canal donde se publicará el panel").setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
     const actions = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("ticket:config:welcome").setLabel("Editar bienvenida").setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId("ticket:config:clear-roles").setLabel("Quitar roles").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId("ticket:config:clear-category").setLabel("Usar TicKet automática").setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId("ticket:config:clear-category").setLabel("Categoría TicKet").setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId("ticket:config:clear-panel-channel").setLabel("Canal actual").setStyle(ButtonStyle.Secondary)
     );
-    return [new ActionRowBuilder().addComponents(roleMenu), new ActionRowBuilder().addComponents(categoryMenu), actions];
+    return [new ActionRowBuilder().addComponents(roles), new ActionRowBuilder().addComponents(category), new ActionRowBuilder().addComponents(panelChannel), actions];
   };
 
   async function nextTicketNumber(guild) {
@@ -73,21 +83,17 @@ function installTicketHandlers(client) {
     const guild = interaction.guild;
     const config = getConfig(guild.id);
     const botMember = await guild.members.fetchMe();
-    if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
-      throw new Error("El bot necesita el permiso Gestionar canales para crear tickets.");
-    }
+    if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) throw new Error("El bot necesita Gestionar canales para crear tickets.");
 
     let category = null;
     if (config.categoryId) {
       category = await guild.channels.fetch(config.categoryId).catch(() => null);
-      if (!category || category.type !== ChannelType.GuildCategory) {
-        throw new Error("La categoría configurada ya no existe. Ejecuta /ticket configurar para elegir otra.");
-      }
+      if (!category || category.type !== ChannelType.GuildCategory) throw new Error("La categoría configurada ya no existe. Ejecuta /ticket configurar.");
     } else {
-      category = guild.channels.cache.find((ch) => ch.type === ChannelType.GuildCategory && ch.name.toLowerCase() === "ticket");
+      category = guild.channels.cache.find((channel) => channel.type === ChannelType.GuildCategory && channel.name.toLowerCase() === "ticket");
       if (!category) category = await guild.channels.create({
         name: "TicKet", type: ChannelType.GuildCategory,
-        reason: `Categoría automática de tickets solicitada por ${interaction.user.tag}`
+        reason: `Categoría automática solicitada por ${interaction.user.tag}`
       });
     }
 
@@ -98,22 +104,27 @@ function installTicketHandlers(client) {
       { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] },
       ...roleIds.map((id) => ({ id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }))
     ];
-    const ticketNumber = await nextTicketNumber(guild);
-    const name = `${ticketNumber}-ticket-${safeChannelPart(interaction.user.username)}`.slice(0, 100);
-    const channel = await guild.channels.create({
-      name, type: ChannelType.GuildText, parent: category.id, permissionOverwrites: overwrites,
-      topic: `Ticket ${ticketNumber} | Abierto por ${interaction.user.id} | Tipo: ${label}`,
-      reason: `Ticket de soporte ${ticketNumber} abierto por ${interaction.user.tag}`
+    const number = await nextTicketNumber(guild);
+    const channelName = `${number}-ticket-${safeChannelPart(interaction.user.username)}`.slice(0, 100);
+    const ticketChannel = await guild.channels.create({
+      name: channelName, type: ChannelType.GuildText, parent: category.id, permissionOverwrites: overwrites,
+      topic: `Ticket ${number} | Abierto por ${interaction.user.id} | Tipo: ${label}`,
+      reason: `Ticket de soporte ${number} abierto por ${interaction.user.tag}`
     });
     const closeButton = new ButtonBuilder().setCustomId(`ticket:close:${interaction.user.id}`)
       .setLabel("Cerrar ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger);
     const roleMentions = roleIds.map((id) => `<@&${id}>`).join(" ");
-    await channel.send({
-      content: `${interaction.user} abrió un ticket de **${label}**.${roleMentions ? `\n${roleMentions}` : ""}\nDescribe tu solicitud y el equipo te atenderá aquí.`,
+    const welcomeEmbed = new EmbedBuilder().setColor(0x5865f2).setTitle(`🎫 ${label}`)
+      .setDescription((config.welcomeMessage || DEFAULT_WELCOME).slice(0, 4000))
+      .addFields({ name: "Abierto por", value: `${interaction.user}`, inline: true }, { name: "Ticket", value: `#${number}`, inline: true })
+      .setFooter({ text: "El equipo de soporte te atenderá aquí." }).setTimestamp();
+    await ticketChannel.send({
+      content: `${roleMentions || ""}`,
+      embeds: [welcomeEmbed],
       components: [new ActionRowBuilder().addComponents(closeButton)],
       allowedMentions: { users: [interaction.user.id], roles: roleIds }
     });
-    return channel;
+    return ticketChannel;
   }
 
   client.on("interactionCreate", async (interaction) => {
@@ -121,28 +132,30 @@ function installTicketHandlers(client) {
       if (!interaction.isChatInputCommand() || interaction.commandName !== "ticket") return;
       if (!interaction.inGuild()) return interaction.reply({ content: "Los tickets solo funcionan dentro de un servidor.", ephemeral: true });
       if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales para configurar o publicar tickets.", ephemeral: true });
-
       const subcommand = interaction.options.getSubcommand();
       if (subcommand === "configurar") {
         return interaction.reply({ embeds: [configurationEmbed(interaction.guildId)], components: configurationComponents(), ephemeral: true });
       }
       if (subcommand === "panel") {
         const description = interaction.options.getString("descripcion") || "Selecciona el tipo de solicitud para abrir un ticket privado.";
-        const buttons = [1, 2, 3, 4].map((n) => interaction.options.getString(`boton${n}`)).filter(Boolean);
-        if (!buttons.length) return interaction.reply({ content: "Indica al menos un botón (boton1, boton2, boton3 o boton4).", ephemeral: true });
+        const labels = [1, 2, 3, 4].map((n) => interaction.options.getString(`boton${n}`)).filter(Boolean);
+        if (!labels.length) return interaction.reply({ content: "Indica al menos un botón (boton1, boton2, boton3 o boton4).", ephemeral: true });
         await interaction.deferReply({ ephemeral: true });
         const rows = [];
-        for (let offset = 0; offset < buttons.length; offset += 5) {
-          rows.push(new ActionRowBuilder().addComponents(buttons.slice(offset, offset + 5).map((label, index) => {
-            const buttonIndex = offset + index;
-            return new ButtonBuilder().setCustomId(`ticket:open:${buttonIndex}`).setLabel(label.slice(0, 80)).setStyle(ButtonStyle.Primary);
-          })));
+        for (let offset = 0; offset < labels.length; offset += 5) {
+          rows.push(new ActionRowBuilder().addComponents(labels.slice(offset, offset + 5).map((label, index) =>
+            new ButtonBuilder().setCustomId(`ticket:open:${offset + index}`).setLabel(label.slice(0, 80)).setStyle(ButtonStyle.Primary))));
         }
-        const panel = await interaction.channel.send({
+        const config = getConfig(interaction.guildId);
+        const channel = config.panelChannelId
+          ? await interaction.guild.channels.fetch(config.panelChannelId).catch(() => null)
+          : interaction.channel;
+        if (!channel || channel.type !== ChannelType.GuildText) throw new Error("El canal configurado para el panel ya no existe. Ejecuta /ticket configurar.");
+        const panel = await channel.send({
           embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("🎫 Tickets de soporte").setDescription(description.slice(0, 4000))],
           components: rows
         });
-        return interaction.editReply({ content: `Panel publicado correctamente: ${panel.url}` });
+        return interaction.editReply({ content: `Panel publicado en ${channel}: ${panel.url}` });
       }
     } catch (error) {
       console.error("[tickets] command error:", error);
@@ -155,25 +168,41 @@ function installTicketHandlers(client) {
   client.on("interactionCreate", async (interaction) => {
     try {
       if (!interaction.inGuild()) return;
+      if (interaction.isModalSubmit() && interaction.customId === "ticket:config:welcome-submit") {
+        if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
+        const config = { ...getConfig(interaction.guildId), welcomeMessage: interaction.fields.getTextInputValue("welcome-message").trim().slice(0, 1800) };
+        await saveConfig(interaction.guildId, config);
+        return interaction.reply({ content: "Mensaje de bienvenida guardado. Se mostrará dentro de un embed en cada ticket.", ephemeral: true });
+      }
       if (interaction.isRoleSelectMenu() && interaction.customId === "ticket:config:roles") {
         if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
-        const config = { ...getConfig(interaction.guildId), supportRoleIds: interaction.values.slice(0, 5) };
-        await saveConfig(interaction.guildId, config);
-        await interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Roles de soporte guardados.")], components: configurationComponents() });
-        return;
+        await saveConfig(interaction.guildId, { ...getConfig(interaction.guildId), supportRoleIds: interaction.values.slice(0, 5) });
+        return interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Roles de soporte guardados.")], components: configurationComponents() });
       }
       if (interaction.isChannelSelectMenu() && interaction.customId === "ticket:config:category") {
         if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
-        const config = { ...getConfig(interaction.guildId), categoryId: interaction.values[0] };
-        await saveConfig(interaction.guildId, config);
-        await interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Categoría guardada.")], components: configurationComponents() });
-        return;
+        await saveConfig(interaction.guildId, { ...getConfig(interaction.guildId), categoryId: interaction.values[0] });
+        return interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Categoría guardada.")], components: configurationComponents() });
+      }
+      if (interaction.isChannelSelectMenu() && interaction.customId === "ticket:config:panel-channel") {
+        if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
+        await saveConfig(interaction.guildId, { ...getConfig(interaction.guildId), panelChannelId: interaction.values[0] });
+        return interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Canal del panel guardado.")], components: configurationComponents() });
       }
       if (interaction.isButton() && interaction.customId.startsWith("ticket:config:")) {
         if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
+        if (interaction.customId === "ticket:config:welcome") {
+          const modal = new ModalBuilder().setCustomId("ticket:config:welcome-submit").setTitle("Mensaje de bienvenida");
+          const input = new TextInputBuilder().setCustomId("welcome-message").setLabel("Mensaje dentro del embed del ticket")
+            .setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1800)
+            .setPlaceholder(DEFAULT_WELCOME).setValue(getConfig(interaction.guildId).welcomeMessage || "");
+          modal.addComponents(new ActionRowBuilder().addComponents(input));
+          return interaction.showModal(modal);
+        }
         const config = { ...getConfig(interaction.guildId) };
         if (interaction.customId === "ticket:config:clear-roles") config.supportRoleIds = [];
         else if (interaction.customId === "ticket:config:clear-category") config.categoryId = null;
+        else if (interaction.customId === "ticket:config:clear-panel-channel") config.panelChannelId = null;
         else return;
         await saveConfig(interaction.guildId, config);
         return interaction.update({ embeds: [configurationEmbed(interaction.guildId, "Configuración actualizada.")], components: configurationComponents() });
@@ -183,8 +212,8 @@ function installTicketHandlers(client) {
         const index = Number(interaction.customId.split(":")[2]);
         const label = interaction.component.label || `Soporte ${index + 1}`;
         const guildId = interaction.guildId;
-        const previous = creationQueues.get(guildId) || Promise.resolve();
-        const task = previous.catch(() => {}).then(() => createTicket(interaction, label));
+        const prior = creationQueues.get(guildId) || Promise.resolve();
+        const task = prior.catch(() => {}).then(() => createTicket(interaction, label));
         creationQueues.set(guildId, task);
         try {
           const channel = await task;
@@ -203,8 +232,8 @@ function installTicketHandlers(client) {
         }
         await interaction.deferUpdate();
         await interaction.channel.permissionOverwrites.edit(openerId, { SendMessages: false });
-        const closedButton = ButtonBuilder.from(interaction.component).setDisabled(true).setLabel("Ticket cerrado");
-        await interaction.message.edit({ content: `🔒 Ticket cerrado por ${interaction.user}.`, components: [new ActionRowBuilder().addComponents(closedButton)] });
+        const closed = ButtonBuilder.from(interaction.component).setDisabled(true).setLabel("Ticket cerrado");
+        await interaction.message.edit({ content: `🔒 Ticket cerrado por ${interaction.user}.`, components: [new ActionRowBuilder().addComponents(closed)] });
       }
     } catch (error) {
       console.error("[tickets] component error:", error);
@@ -221,14 +250,3 @@ Client.prototype.login = function ticketLogin(...args) {
   installTicketHandlers(this);
   return originalLogin.apply(this, args);
 };
-
-// Register this command using `npm run deploy`.
-require("dotenv").config();
-(async () => {
-  if (require.main !== module) return;
-  const { DISCORD_TOKEN, DISCORD_CLIENT_ID, DISCORD_GUILD_ID } = process.env;
-  if (!DISCORD_TOKEN || !DISCORD_CLIENT_ID || !DISCORD_GUILD_ID) {
-    console.error("Configura DISCORD_TOKEN, DISCORD_CLIENT_ID y DISCORD_GUILD_ID para desplegar comandos.");
-    process.exitCode = 1;
-  }
-})();
