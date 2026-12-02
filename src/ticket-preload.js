@@ -17,6 +17,7 @@ function installTicketHandlers(client) {
   const configs = new Map();
   const creationQueues = new Map();
   const closingTickets = new Map();
+  const claimedTickets = new Map();
 
   const getConfig = (guildId) => configs.get(guildId) || {
     supportRoleIds: [], categoryId: null, panelChannelId: null, welcomeMessage: ""
@@ -120,6 +121,8 @@ function installTicketHandlers(client) {
       topic: `Ticket ${number} | Abierto por ${interaction.user.id} | Tipo: ${label}`,
       reason: `Ticket de soporte ${number} abierto por ${interaction.user.tag}`
     });
+    const claimButton = new ButtonBuilder().setCustomId(`ticket:claim:${interaction.user.id}`)
+      .setLabel("Reclamar ticket").setEmoji("🙋").setStyle(ButtonStyle.Success);
     const closeButton = new ButtonBuilder().setCustomId(`ticket:close:${interaction.user.id}`)
       .setLabel("Cerrar ticket").setEmoji("🔒").setStyle(ButtonStyle.Danger);
     const roleMentions = roleIds.map((id) => `<@&${id}>`).join(" ");
@@ -127,40 +130,31 @@ function installTicketHandlers(client) {
       .setDescription((config.welcomeMessage || DEFAULT_WELCOME).slice(0, 4000))
       .addFields({ name: "Abierto por", value: `${interaction.user}`, inline: true }, { name: "Ticket", value: `#${number}`, inline: true })
       .setFooter({ text: "El equipo de soporte te atenderá aquí." }).setTimestamp();
-    await ticketChannel.send({
+    const claimEmbed = new EmbedBuilder().setColor(0x95a5a6).setDescription("Ticket sin reclamar. Un miembro del equipo puede reclamarlo.");
+    const message = await ticketChannel.send({
       content: roleMentions || "",
-      embeds: [welcomeEmbed],
-      components: [new ActionRowBuilder().addComponents(closeButton)],
+      embeds: [welcomeEmbed, claimEmbed],
+      components: [new ActionRowBuilder().addComponents(claimButton, closeButton)],
       allowedMentions: { users: [interaction.user.id], roles: roleIds }
     });
+    claimedTickets.set(ticketChannel.id, { messageId: message.id, claimerId: null });
     return ticketChannel;
   }
 
   async function beginTicketClose(interaction, openerId) {
     const channel = interaction.channel;
-    if (!canCloseTicket(interaction, openerId)) {
-      return interaction.reply({ content: "Solo quien abrió el ticket o el equipo de soporte puede cerrarlo.", ephemeral: true });
-    }
-    if (closingTickets.has(channel.id)) {
-      return interaction.reply({ content: "El cierre de este ticket ya está en cuenta regresiva.", ephemeral: true });
-    }
+    if (!canCloseTicket(interaction, openerId)) return interaction.reply({ content: "Solo quien abrió el ticket o el equipo de soporte puede cerrarlo.", ephemeral: true });
+    if (closingTickets.has(channel.id)) return interaction.reply({ content: "El cierre de este ticket ya está en cuenta regresiva.", ephemeral: true });
 
     await interaction.deferUpdate();
     const closedBy = interaction.user;
     const cancelButton = new ButtonBuilder().setCustomId(`ticket:cancel-close:${channel.id}`)
       .setLabel("Detener cierre").setEmoji("🛑").setStyle(ButtonStyle.Secondary);
     const countdownEmbed = (seconds, cancelled = false) => new EmbedBuilder()
-      .setColor(cancelled ? 0x57f287 : 0xed4245)
-      .setTitle(cancelled ? "Cierre cancelado" : "Cierre de ticket")
-      .setDescription(cancelled
-        ? `El cierre fue cancelado por ${closedBy}. El ticket permanece abierto.`
-        : `Este ticket se cerrará en **${seconds} segundos** por ${closedBy}.`)
+      .setColor(cancelled ? 0x57f287 : 0xed4245).setTitle(cancelled ? "Cierre cancelado" : "Cierre de ticket")
+      .setDescription(cancelled ? `El cierre fue cancelado por ${closedBy}. El ticket permanece abierto.` : `Este ticket se cerrará en **${seconds} segundos** por ${closedBy}.`)
       .setTimestamp();
-    const countdownMessage = await channel.send({
-      embeds: [countdownEmbed(10)],
-      components: [new ActionRowBuilder().addComponents(cancelButton)],
-      allowedMentions: { users: [closedBy.id] }
-    });
+    const countdownMessage = await channel.send({ embeds: [countdownEmbed(10)], components: [new ActionRowBuilder().addComponents(cancelButton)], allowedMentions: { users: [closedBy.id] } });
     const closing = { openerId, closedById: closedBy.id, message: countdownMessage, endAt: Date.now() + CLOSE_DELAY_MS, interval: null, timeout: null, finalizing: false };
     closingTickets.set(channel.id, closing);
 
@@ -176,20 +170,13 @@ function installTicketHandlers(client) {
       closing.finalizing = true;
       clearInterval(closing.interval);
       closingTickets.delete(channel.id);
-
+      claimedTickets.delete(channel.id);
       const dmEmbed = new EmbedBuilder().setColor(0xed4245).setTitle("Ticket Closed")
         .setDescription(`This ticket has been closed by <@${closedBy.id}>.`)
-        .addFields(
-          { name: "Reason", value: "No reason provided", inline: false },
-          { name: "Ticket Name", value: channel.name, inline: true },
-          { name: "Server", value: interaction.guild.name, inline: true }
-        ).setTimestamp();
-      await client.users.fetch(openerId)
-        .then((user) => user.send({ embeds: [dmEmbed], allowedMentions: { users: [closedBy.id] } }))
+        .addFields({ name: "Reason", value: "No reason provided", inline: false }, { name: "Ticket Name", value: channel.name, inline: true }, { name: "Server", value: interaction.guild.name, inline: true }).setTimestamp();
+      await client.users.fetch(openerId).then((user) => user.send({ embeds: [dmEmbed], allowedMentions: { users: [closedBy.id] } }))
         .catch((error) => console.warn(`[tickets] no se pudo enviar DM al creador ${openerId}:`, error.message));
-      await channel.delete(`Ticket cerrado por ${closedBy.tag || closedBy.username}`).catch((error) => {
-        console.error(`[tickets] no se pudo eliminar ${channel.id}:`, error);
-      });
+      await channel.delete(`Ticket cerrado por ${closedBy.tag || closedBy.username}`).catch((error) => console.error(`[tickets] no se pudo eliminar ${channel.id}:`, error));
     }, CLOSE_DELAY_MS);
     closing.timeout.unref?.();
   }
@@ -200,9 +187,7 @@ function installTicketHandlers(client) {
       if (!interaction.inGuild()) return interaction.reply({ content: "Los tickets solo funcionan dentro de un servidor.", ephemeral: true });
       if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales para configurar o publicar tickets.", ephemeral: true });
       const subcommand = interaction.options.getSubcommand();
-      if (subcommand === "configurar") {
-        return interaction.reply({ embeds: [configurationEmbed(interaction.guildId)], components: configurationComponents(), ephemeral: true });
-      }
+      if (subcommand === "configurar") return interaction.reply({ embeds: [configurationEmbed(interaction.guildId)], components: configurationComponents(), ephemeral: true });
       if (subcommand === "panel") {
         const description = interaction.options.getString("descripcion") || "Selecciona el tipo de solicitud para abrir un ticket privado.";
         const labels = [1, 2, 3, 4].map((n) => interaction.options.getString(`boton${n}`)).filter(Boolean);
@@ -214,14 +199,9 @@ function installTicketHandlers(client) {
             new ButtonBuilder().setCustomId(`ticket:open:${offset + index}`).setLabel(label.slice(0, 80)).setStyle(ButtonStyle.Primary))));
         }
         const config = getConfig(interaction.guildId);
-        const channel = config.panelChannelId
-          ? await interaction.guild.channels.fetch(config.panelChannelId).catch(() => null)
-          : interaction.channel;
+        const channel = config.panelChannelId ? await interaction.guild.channels.fetch(config.panelChannelId).catch(() => null) : interaction.channel;
         if (!channel || channel.type !== ChannelType.GuildText) throw new Error("El canal configurado para el panel ya no existe. Ejecuta /ticket configurar.");
-        const panel = await channel.send({
-          embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("🎫 Tickets de soporte").setDescription(description.slice(0, 4000))],
-          components: rows
-        });
+        const panel = await channel.send({ embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("🎫 Tickets de soporte").setDescription(description.slice(0, 4000))], components: rows });
         return interaction.editReply({ content: `Panel publicado en ${channel}: ${panel.url}` });
       }
     } catch (error) {
@@ -260,9 +240,8 @@ function installTicketHandlers(client) {
         if (!canManageTickets(interaction)) return interaction.reply({ content: "Necesitas Gestionar canales.", ephemeral: true });
         if (interaction.customId === "ticket:config:welcome") {
           const modal = new ModalBuilder().setCustomId("ticket:config:welcome-submit").setTitle("Mensaje de bienvenida");
-          const input = new TextInputBuilder().setCustomId("welcome-message").setLabel("Mensaje dentro del embed del ticket")
-            .setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1800)
-            .setPlaceholder(DEFAULT_WELCOME).setValue(getConfig(interaction.guildId).welcomeMessage || "");
+          const input = new TextInputBuilder().setCustomId("welcome-message").setLabel("Mensaje dentro del embed del ticket").setStyle(TextInputStyle.Paragraph)
+            .setRequired(false).setMaxLength(1800).setPlaceholder(DEFAULT_WELCOME).setValue(getConfig(interaction.guildId).welcomeMessage || "");
           modal.addComponents(new ActionRowBuilder().addComponents(input));
           return interaction.showModal(modal);
         }
@@ -290,6 +269,30 @@ function installTicketHandlers(client) {
         }
         return;
       }
+      if (interaction.isButton() && interaction.customId.startsWith("ticket:claim:")) {
+        const openerId = interaction.customId.split(":")[2];
+        const config = getConfig(interaction.guildId);
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        if (!config.supportRoleIds.length || !member || !config.supportRoleIds.some((roleId) => member.roles.cache.has(roleId))) {
+          return interaction.reply({ content: "Solo los miembros con un rol de acceso configurado pueden reclamar este ticket.", ephemeral: true });
+        }
+        const existing = claimedTickets.get(interaction.channelId);
+        if (existing?.claimerId) return interaction.reply({ content: `Este ticket ya fue reclamado por <@${existing.claimerId}>.`, ephemeral: true });
+        const message = interaction.message;
+        const updatedEmbeds = message.embeds.map((embed) => EmbedBuilder.from(embed));
+        const claimStatus = new EmbedBuilder().setColor(0x57f287).setDescription(`This ticket was claimed by ${interaction.user}.`).setTimestamp();
+        if (updatedEmbeds.length > 1) updatedEmbeds[1] = claimStatus;
+        else updatedEmbeds.push(claimStatus);
+        const disabledClaimButton = ButtonBuilder.from(interaction.component).setDisabled(true).setLabel("Reclamado");
+        const rows = message.components.map((row) => ActionRowBuilder.from(row));
+        if (rows[0]) {
+          const buttons = rows[0].components.map((component) => component.customId === interaction.customId ? disabledClaimButton : ButtonBuilder.from(component));
+          rows[0] = new ActionRowBuilder().addComponents(buttons);
+        }
+        claimedTickets.set(interaction.channelId, { messageId: message.id, claimerId: interaction.user.id });
+        await interaction.update({ embeds: updatedEmbeds, components: rows, allowedMentions: { users: [interaction.user.id] } });
+        return;
+      }
       if (interaction.isButton() && interaction.customId.startsWith("ticket:close:")) {
         const openerId = interaction.customId.split(":")[2];
         return beginTicketClose(interaction, openerId);
@@ -303,8 +306,7 @@ function installTicketHandlers(client) {
         clearInterval(closing.interval);
         closingTickets.delete(channelId);
         await interaction.deferUpdate();
-        const cancelledEmbed = new EmbedBuilder().setColor(0x57f287).setTitle("Cierre cancelado")
-          .setDescription(`El cierre fue cancelado por ${interaction.user}. El ticket permanece abierto.`).setTimestamp();
+        const cancelledEmbed = new EmbedBuilder().setColor(0x57f287).setTitle("Cierre cancelado").setDescription(`El cierre fue cancelado por ${interaction.user}. El ticket permanece abierto.`).setTimestamp();
         await closing.message.edit({ embeds: [cancelledEmbed], components: [] }).catch(() => {});
         return;
       }
