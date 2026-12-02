@@ -8,6 +8,7 @@ const path = require("node:path");
 
 const CONFIG_FILE = path.join(process.env.TICKET_DATA_DIR || process.cwd(), "ticket-config.json");
 const DEFAULT_WELCOME = "Describe tu solicitud y el equipo te atenderá aquí.";
+const CLOSE_DELAY_MS = 10_000;
 const originalLogin = Client.prototype.login;
 
 function installTicketHandlers(client) {
@@ -15,6 +16,7 @@ function installTicketHandlers(client) {
   client.__ticketHandlersInstalled = true;
   const configs = new Map();
   const creationQueues = new Map();
+  const closingTickets = new Map();
 
   const getConfig = (guildId) => configs.get(guildId) || {
     supportRoleIds: [], categoryId: null, panelChannelId: null, welcomeMessage: ""
@@ -40,6 +42,13 @@ function installTicketHandlers(client) {
     }
   };
   const canManageTickets = (interaction) => interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels);
+  const isTicketStaff = (interaction) => {
+    const member = interaction.member;
+    return Boolean(member?.roles?.cache && getConfig(interaction.guildId).supportRoleIds.some((id) => member.roles.cache.has(id)));
+  };
+  const canCloseTicket = (interaction, openerId) =>
+    interaction.user.id === openerId || isTicketStaff(interaction) || canManageTickets(interaction);
+
   const configurationEmbed = (guildId, note = "") => {
     const config = getConfig(guildId);
     const roles = config.supportRoleIds.length ? config.supportRoleIds.map((id) => `<@&${id}>`).join(", ") : "Sin roles asignados";
@@ -119,12 +128,70 @@ function installTicketHandlers(client) {
       .addFields({ name: "Abierto por", value: `${interaction.user}`, inline: true }, { name: "Ticket", value: `#${number}`, inline: true })
       .setFooter({ text: "El equipo de soporte te atenderá aquí." }).setTimestamp();
     await ticketChannel.send({
-      content: `${roleMentions || ""}`,
+      content: roleMentions || "",
       embeds: [welcomeEmbed],
       components: [new ActionRowBuilder().addComponents(closeButton)],
       allowedMentions: { users: [interaction.user.id], roles: roleIds }
     });
     return ticketChannel;
+  }
+
+  async function beginTicketClose(interaction, openerId) {
+    const channel = interaction.channel;
+    if (!canCloseTicket(interaction, openerId)) {
+      return interaction.reply({ content: "Solo quien abrió el ticket o el equipo de soporte puede cerrarlo.", ephemeral: true });
+    }
+    if (closingTickets.has(channel.id)) {
+      return interaction.reply({ content: "El cierre de este ticket ya está en cuenta regresiva.", ephemeral: true });
+    }
+
+    await interaction.deferUpdate();
+    const closedBy = interaction.user;
+    const cancelButton = new ButtonBuilder().setCustomId(`ticket:cancel-close:${channel.id}`)
+      .setLabel("Detener cierre").setEmoji("🛑").setStyle(ButtonStyle.Secondary);
+    const countdownEmbed = (seconds, cancelled = false) => new EmbedBuilder()
+      .setColor(cancelled ? 0x57f287 : 0xed4245)
+      .setTitle(cancelled ? "Cierre cancelado" : "Cierre de ticket")
+      .setDescription(cancelled
+        ? `El cierre fue cancelado por ${closedBy}. El ticket permanece abierto.`
+        : `Este ticket se cerrará en **${seconds} segundos** por ${closedBy}.`)
+      .setTimestamp();
+    const countdownMessage = await channel.send({
+      embeds: [countdownEmbed(10)],
+      components: [new ActionRowBuilder().addComponents(cancelButton)],
+      allowedMentions: { users: [closedBy.id] }
+    });
+    const closing = { openerId, closedById: closedBy.id, message: countdownMessage, endAt: Date.now() + CLOSE_DELAY_MS, interval: null, timeout: null, finalizing: false };
+    closingTickets.set(channel.id, closing);
+
+    closing.interval = setInterval(async () => {
+      if (closing.finalizing || closingTickets.get(channel.id) !== closing) return;
+      const secondsLeft = Math.max(1, Math.ceil((closing.endAt - Date.now()) / 1000));
+      await countdownMessage.edit({ embeds: [countdownEmbed(secondsLeft)] }).catch(() => {});
+    }, 1000);
+    closing.interval.unref?.();
+
+    closing.timeout = setTimeout(async () => {
+      if (closingTickets.get(channel.id) !== closing || closing.finalizing) return;
+      closing.finalizing = true;
+      clearInterval(closing.interval);
+      closingTickets.delete(channel.id);
+
+      const dmEmbed = new EmbedBuilder().setColor(0xed4245).setTitle("Ticket Closed")
+        .setDescription(`This ticket has been closed by <@${closedBy.id}>.`)
+        .addFields(
+          { name: "Reason", value: "No reason provided", inline: false },
+          { name: "Ticket Name", value: channel.name, inline: true },
+          { name: "Server", value: interaction.guild.name, inline: true }
+        ).setTimestamp();
+      await client.users.fetch(openerId)
+        .then((user) => user.send({ embeds: [dmEmbed], allowedMentions: { users: [closedBy.id] } }))
+        .catch((error) => console.warn(`[tickets] no se pudo enviar DM al creador ${openerId}:`, error.message));
+      await channel.delete(`Ticket cerrado por ${closedBy.tag || closedBy.username}`).catch((error) => {
+        console.error(`[tickets] no se pudo eliminar ${channel.id}:`, error);
+      });
+    }, CLOSE_DELAY_MS);
+    closing.timeout.unref?.();
   }
 
   client.on("interactionCreate", async (interaction) => {
@@ -225,15 +292,21 @@ function installTicketHandlers(client) {
       }
       if (interaction.isButton() && interaction.customId.startsWith("ticket:close:")) {
         const openerId = interaction.customId.split(":")[2];
-        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
-        const isSupport = member && getConfig(interaction.guildId).supportRoleIds.some((id) => member.roles.cache.has(id));
-        if (interaction.user.id !== openerId && !isSupport && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) {
-          return interaction.reply({ content: "Solo quien abrió el ticket o el equipo de soporte puede cerrarlo.", ephemeral: true });
-        }
+        return beginTicketClose(interaction, openerId);
+      }
+      if (interaction.isButton() && interaction.customId.startsWith("ticket:cancel-close:")) {
+        const channelId = interaction.customId.split(":")[2];
+        const closing = closingTickets.get(channelId);
+        if (!closing) return interaction.reply({ content: "La cuenta regresiva ya terminó o fue cancelada.", ephemeral: true });
+        if (!canCloseTicket(interaction, closing.openerId)) return interaction.reply({ content: "Solo quien abrió el ticket o el equipo de soporte puede detener el cierre.", ephemeral: true });
+        clearTimeout(closing.timeout);
+        clearInterval(closing.interval);
+        closingTickets.delete(channelId);
         await interaction.deferUpdate();
-        await interaction.channel.permissionOverwrites.edit(openerId, { SendMessages: false });
-        const closed = ButtonBuilder.from(interaction.component).setDisabled(true).setLabel("Ticket cerrado");
-        await interaction.message.edit({ content: `🔒 Ticket cerrado por ${interaction.user}.`, components: [new ActionRowBuilder().addComponents(closed)] });
+        const cancelledEmbed = new EmbedBuilder().setColor(0x57f287).setTitle("Cierre cancelado")
+          .setDescription(`El cierre fue cancelado por ${interaction.user}. El ticket permanece abierto.`).setTimestamp();
+        await closing.message.edit({ embeds: [cancelledEmbed], components: [] }).catch(() => {});
+        return;
       }
     } catch (error) {
       console.error("[tickets] component error:", error);
